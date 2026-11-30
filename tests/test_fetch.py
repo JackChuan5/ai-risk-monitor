@@ -60,9 +60,19 @@ def test_ttm_may_fiscal_year_like_oracle_and_restatement():
     assert ttm[pd.Timestamp("2024-11-30")] == 27 + 40 - 18
 
 
-def test_stock_series_drops_zero_artefacts():
-    s = _ttm_from_facts([_stock("2022-05-31", 0.0, "10-K"), _stock("2023-05-31", 5.0, "10-K")], flow=False)
-    assert list(s.index) == [pd.Timestamp("2023-05-31")]
+def test_debt_zero_kept_unless_another_tag_disagrees():
+    usd = lambda facts: {"units": {"USD": facts}}
+    js = {"facts": {"us-gaap": {
+        "PaymentsToAcquirePropertyPlantAndEquipment": usd([_flow("2021-01-01", "2021-12-31", 1.0, "10-K")]),
+        "NetCashProvidedByUsedInOperatingActivities": usd([_flow("2021-01-01", "2021-12-31", 2.0, "10-K")]),
+        # Meta-style: a genuine zero before the first bond issue
+        "LongTermDebtNoncurrent": usd([_stock("2021-12-31", 0.0, "10-K"), _stock("2022-12-31", 9.9, "10-K")]),
+        # Oracle-style: a stray zero in the first tag while a later tag has the real balance
+        "LongTermDebt": usd([_stock("2022-12-31", 0.0, "10-K")]),
+    }}}
+    f = fetch._company_frame(js)
+    assert f.loc["2021-12-31", "debt"] == 0.0
+    assert f.loc["2022-12-31", "debt"] == 9.9
 
 
 def _companyfacts(capex_concept, debt_concept, scale=1.0):
@@ -286,3 +296,14 @@ def test_implied_vol_roundtrip():
     for kind in ("call", "put"):
         p = fetch.bs_price(100, 95, 0.1, 0.04, 0.42, kind)
         assert fetch.implied_vol(p, 100, 95, 0.1, 0.04, kind) == pytest.approx(0.42, abs=1e-4)
+
+
+def test_rebase_cache_handles_split():
+    idx = pd.bdate_range("2024-06-03", periods=30)
+    cached = pd.DataFrame({"NVDA": 1000.0, "SPY": 500.0}, index=idx[:20])
+    # Yahoo now reports NVDA split-adjusted (10:1); SPY unchanged
+    fresh = pd.DataFrame({"NVDA": 100.0, "SPY": 500.0}, index=idx[10:])
+    out = fresh.combine_first(fetch.rebase_cache(cached, fresh))
+    r = out["NVDA"].pct_change().dropna()
+    assert r.abs().max() < 1e-9  # no fake -90% return at the splice
+    assert out["SPY"].eq(500.0).all()

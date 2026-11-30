@@ -74,6 +74,18 @@ def _drop_incomplete_tail(px: pd.DataFrame) -> pd.DataFrame:
     return px
 
 
+def rebase_cache(cached: pd.DataFrame, fresh: pd.DataFrame, tol: float = 0.001) -> pd.DataFrame:
+    """Scale each cached ticker so it agrees with the fresh download on overlapping days."""
+    cached = cached.copy()
+    overlap = cached.index.intersection(fresh.index)
+    for t in cached.columns.intersection(fresh.columns):
+        ratio = (fresh.loc[overlap, t] / cached.loc[overlap, t]).replace([np.inf, -np.inf], np.nan).dropna()
+        if len(ratio) and abs(ratio.median() - 1) > tol:
+            log.info("re-basing cached %s history by %.4f (split/dividend adjustment)", t, ratio.median())
+            cached[t] = cached[t] * ratio.median()
+    return cached
+
+
 def fetch_prices() -> pd.DataFrame:
     """Adjusted close for every equity ticker, wide frame indexed by date."""
     import yfinance as yf
@@ -120,9 +132,11 @@ def fetch_prices() -> pd.DataFrame:
         fresh.index = pd.to_datetime(fresh.index).tz_localize(None).normalize()
         fresh = fresh.dropna(how="all")
         if incremental:
-            # Fresh values win; a ticker that failed today keeps its cached history.
-            # Adjusted prices can shift slightly after a dividend; the 10-day overlap absorbs it.
-            px = fresh.combine_first(cached)
+            # Yahoo's adjusted closes are back-adjusted: after a split or dividend every
+            # earlier price changes. Re-base the cached history on the overlap so the
+            # splice doesn't create a fake return (e.g. -90% on a 10:1 split).
+            cached = rebase_cache(cached, fresh)
+            px = fresh.combine_first(cached)  # fresh values win; a ticker that failed today keeps its cache
         else:
             px = fresh
         px = _drop_incomplete_tail(px.sort_index()[[t for t in tickers if t in px.columns]])
@@ -198,8 +212,7 @@ def _ttm_from_facts(facts: list[dict], flow: bool) -> pd.Series:
     keys = ["start", "end"] if flow and "start" in df else ["end"]
     df = df.sort_values("filed").drop_duplicates(subset=keys, keep="last")
     if not flow:
-        s = df.set_index("end")["val"].astype(float).sort_index()
-        return s[s > 0]  # a zero "debt" is a tagging artefact, not a real balance
+        return df.set_index("end")["val"].astype(float).sort_index()
 
     df = df.dropna(subset=["start"]).copy()
     df["start"] = pd.to_datetime(df["start"])
@@ -230,7 +243,17 @@ def _company_frame(js: dict) -> pd.DataFrame:
             if c in gaap and "USD" in gaap[c]["units"]:
                 series.append(_ttm_from_facts(gaap[c]["units"]["USD"], flow=(name != "debt")))
         series = [s for s in series if not s.empty]
-        cols[name] = pd.concat(series, axis=1).bfill(axis=1).iloc[:, 0] if series else pd.Series(dtype=float)
+        if not series:
+            cols[name] = pd.Series(dtype=float)
+            continue
+        both = pd.concat(series, axis=1, sort=True)
+        merged = both.bfill(axis=1).iloc[:, 0]
+        if name == "debt":
+            # A 0 in one tag while another tag shows a positive balance on the same date is a
+            # tagging artefact (Oracle's stray LongTermDebt=0); a 0 on its own is a real "no debt".
+            positive = both.where(both > 0).bfill(axis=1).iloc[:, 0]
+            merged = positive.fillna(merged)
+        cols[name] = merged
     f = pd.DataFrame(cols).dropna(how="all")
     f = f[f.index >= "2017-01-01"]
     return f.rename(columns={"capex": "capex_ttm", "ocf": "ocf_ttm"})

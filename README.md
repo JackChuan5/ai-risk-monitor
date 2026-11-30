@@ -19,7 +19,7 @@ Built by Yuchi Zhang for EGRMGMT 534 (Duke, Fall 2026).
 
 Each raw signal is z-scored against its own trailing 3 years (no look-ahead), signed so + means stress, and clipped at ±3. Component score = 100·Φ(mean z). Composite = 100·Φ(weighted mean of component z's). 50 = average for the trailing three years. Regimes: Calm < 40, Normal 40–60, Elevated 60–75, Stress ≥ 75.
 
-FRED only serves the ICE BofA spread series from late 2023, so the IG, HY and HY–IG signals start counting around December 2024 (each signal needs 252 observations). Moody's Baa spread (`BAA10Y`, full history on FRED) keeps a credit-spread measure in the Funding component before then. Quarterly SEC data enters the index 45 days after quarter end, and a quarter only counts once all five companies have reported it.
+FRED only serves the ICE BofA spread series from late 2023, so the IG, HY and HY–IG signals start counting around December 2024 (each signal needs 252 observations). Before then, Moody's Baa spread (`BAA10Y`, full history on FRED) stands in as the credit-spread signal; it is switched off automatically once the ICE IG spread has a z-score, because its level tracks the ICE spreads only loosely. FRED values are used with a one-day lag (they are published the next morning), so the history never uses a number before it was public. Quarterly SEC data enters the index 45 days after quarter end, and a quarter only counts once all five companies have reported it.
 
 The "Does it work?" section compares each day's reading with the AI basket's *next* 3-month volatility, max drawdown and return.
 

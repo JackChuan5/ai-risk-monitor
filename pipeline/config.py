@@ -64,13 +64,16 @@ FRED_SERIES = {
 
 # FRED only serves the ICE BofA OAS series from late 2023 onward, so ig_oas, hy_oas
 # and hy_ig_gap have no z-score before ~Dec 2024 (they need 252 observations).
-# baa_spread (Moody's, full history on FRED) keeps a credit-spread measure in the
-# Funding component for 2021-2024. The segment z is the mean of whatever is available.
+# baa_spread (Moody's, full history on FRED) is a *fallback*: it only counts on days
+# when ig_oas has no z-score, so it fills 2021-2024 and drops out once the ICE data
+# is long enough. Its level tracks the ICE spreads loosely (it is a long-maturity
+# yield, so curve shape moves it too), which is why it is not used alongside them.
 FUNDING_SIGNALS = {
     "ig_oas":      {"label": "IG credit spread",               "short": "IG OAS",       "direction": +1},
     "hy_oas":      {"label": "HY credit spread",               "short": "HY OAS",       "direction": +1},
     "hy_ig_gap":   {"label": "HY minus IG spread",             "short": "HY − IG",      "direction": +1},
-    "baa_spread":  {"label": "Baa corporate spread (Moody's)", "short": "Baa spread",   "direction": +1},
+    "baa_spread":  {"label": "Baa corporate spread (Moody's)", "short": "Baa spread",   "direction": +1,
+                    "fallback_for": "ig_oas"},
     "real_yield":  {"label": "10y real yield (3m change)",     "short": "Real yield Δ3m", "direction": +1},
     "vxn_premium": {"label": "Tech vol premium (VXN - VIX)",   "short": "VXN − VIX",    "direction": +1},
 }
@@ -89,6 +92,7 @@ SEC_CONCEPTS = {
     # Oracle only tags its bonds as LongTermNotesAndLoans, hence the third fallback.
     "debt":  ["LongTermDebt", "LongTermDebtNoncurrent", "LongTermNotesAndLoans"],
 }
+FRED_LAG_DAYS = 1     # FRED posts day t's spreads on t+1, so day t uses the previous trading day's values
 FILING_LAG_DAYS = 45  # a quarter's numbers enter the index 45 days after quarter end
 
 CAPEX_SIGNALS = {

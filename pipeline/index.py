@@ -66,7 +66,8 @@ def align_daily(df: pd.DataFrame | None, idx: pd.DatetimeIndex) -> pd.DataFrame:
 
 def funding_signals(fred: pd.DataFrame, idx: pd.DatetimeIndex) -> pd.DataFrame:
     """FRED series aligned to trading days (forward-filled). A missing series gives NaN, not a crash."""
-    f = align_daily(fred, idx)
+    # Lag by config.FRED_LAG_DAYS trading days: only use values that were published by that evening.
+    f = align_daily(fred, idx).shift(config.FRED_LAG_DAYS)
     col = lambda c: f[c] if c in f else pd.Series(np.nan, index=idx)
     sig = pd.DataFrame(index=idx)
     sig["ig_oas"] = col("BAMLC0A0CM")
@@ -98,7 +99,7 @@ def capex_aggregate(fund: pd.DataFrame) -> pd.DataFrame:
     f["q"] = f["date"].dt.to_period("Q")
     f["debt"] = f.groupby("ticker")["debt"].ffill()  # some filings omit the debt tag; carry the last value
     g = f.groupby(["q", "ticker"]).last().reset_index()
-    n_all = fund["ticker"].nunique()
+    n_all = len(config.SEC_COMPANIES)  # a company that failed entirely must not shrink the denominator
     strict_sum = lambda s: s.sum(min_count=n_all)  # NaN unless every company is present
     agg = g.groupby("q").agg(capex_ttm=("capex_ttm", strict_sum), ocf_ttm=("ocf_ttm", strict_sum),
                              debt=("debt", strict_sum), n=("ticker", "nunique"))
@@ -145,6 +146,10 @@ def compute(prices: pd.DataFrame, fred: pd.DataFrame, fund: pd.DataFrame) -> dic
     specs = signal_specs()
     z = {seg: pd.DataFrame({k: rolling_z(raw[seg][k], v["direction"]) for k, v in specs[seg].items()})
          for seg in raw}
+    for seg, spec in specs.items():  # fallback signals only count when their primary has no z-score
+        for k, v in spec.items():
+            if v.get("fallback_for"):
+                z[seg][k] = z[seg][k].where(z[seg][v["fallback_for"]].isna())
     seg_z = pd.DataFrame({seg: z[seg].mean(axis=1, skipna=True) for seg in z})
 
     w = pd.Series(config.WEIGHTS)

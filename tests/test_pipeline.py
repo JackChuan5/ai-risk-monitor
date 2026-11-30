@@ -132,3 +132,19 @@ def test_offline_build_writes_every_json_file():
     assert len(fund["companies"]) == 5
     hist = json.loads((ROOT / "site/data/history.json").read_text())
     assert len(hist["dates"]) == len(hist["composite"])
+
+
+def test_baa_only_counts_before_ice_has_a_z_score():
+    fred = mock.fred()
+    fred.loc[: "2023-11-27", ["BAMLC0A0CM", "BAMLH0A0HYM2", "BAMLC0A4CBBB"]] = np.nan  # FRED's ICE coverage
+    res = index.compute(mock.prices(), fred, mock.fundamentals())
+    z = res["z"]["funding"]
+    assert z["baa_spread"].notna().any()
+    assert z.loc[z["ig_oas"].notna(), "baa_spread"].isna().all()
+
+
+def test_funding_uses_previous_day_fred_values():
+    idx = pd.bdate_range("2024-01-01", periods=5)
+    fred = pd.DataFrame({"BAMLC0A0CM": [1.0, 2.0, 3.0, 4.0, 5.0]}, index=idx)
+    sig = index.funding_signals(fred, idx)
+    assert np.isnan(sig["ig_oas"].iloc[0]) and sig["ig_oas"].iloc[-1] == 4.0
