@@ -1,0 +1,7 @@
+pandas>=2.2
+numpy>=1.26
+scipy>=1.11
+yfinance>=0.2.54
+requests>=2.31
+markdown>=3.5
+pytest>=8
