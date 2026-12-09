@@ -272,7 +272,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--offline", action="store_true", help="use synthetic data (no network)")
     ap.add_argument("--skip-options", action="store_true")
+    ap.add_argument("--out", type=Path, help="write the JSON here instead of site/data (used by tests)")
     args = ap.parse_args()
+    if args.out:
+        global OUT
+        OUT = args.out
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     if args.offline:

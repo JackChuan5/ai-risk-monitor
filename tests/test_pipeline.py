@@ -58,9 +58,15 @@ def test_composite_contributions_sum_to_composite_z():
     assert res["composite"].dropna().between(0, 100).all()
 
 
-def test_offline_build_writes_site_data():
-    subprocess.run([sys.executable, "-m", "pipeline.build", "--offline"], cwd=ROOT, check=True)
-    latest = json.loads((ROOT / "site/data/latest.json").read_text())
+def _offline_build(out):
+    """Run the demo build into a temp dir so tests never overwrite the live site/data."""
+    subprocess.run([sys.executable, "-m", "pipeline.build", "--offline", "--out", str(out)], cwd=ROOT, check=True)
+    return out
+
+
+def test_offline_build_writes_site_data(tmp_path):
+    out = _offline_build(tmp_path)
+    latest = json.loads((out / "latest.json").read_text())
     assert 0 <= latest["composite"]["score"] <= 100
     assert len(latest["segments"]) == 6
     assert latest["narrative"]
@@ -121,16 +127,16 @@ def test_backtest_reading_matches_numbers():
         assert word in text
 
 
-def test_offline_build_writes_every_json_file():
-    subprocess.run([sys.executable, "-m", "pipeline.build", "--offline"], cwd=ROOT, check=True)
+def test_offline_build_writes_every_json_file(tmp_path):
+    out = _offline_build(tmp_path)
     for name in ["meta", "latest", "history", "signals", "fundamentals", "options", "backtest", "content"]:
-        d = json.loads((ROOT / f"site/data/{name}.json").read_text())
+        d = json.loads((out / f"{name}.json").read_text())
         assert d, name
-    meta = json.loads((ROOT / "site/data/meta.json").read_text())
+    meta = json.loads((out / "meta.json").read_text())
     assert meta["mode"] == "demo"
-    fund = json.loads((ROOT / "site/data/fundamentals.json").read_text())
+    fund = json.loads((out / "fundamentals.json").read_text())
     assert len(fund["companies"]) == 5
-    hist = json.loads((ROOT / "site/data/history.json").read_text())
+    hist = json.loads((out / "history.json").read_text())
     assert len(hist["dates"]) == len(hist["composite"])
 
 

@@ -34,7 +34,6 @@ jobs:
       - name: Unit tests
         run: python -m pytest -q
 
-      # The tests write demo JSON into site/data; this live build runs after them and overwrites every file.
       - name: Fetch data and rebuild the index
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
